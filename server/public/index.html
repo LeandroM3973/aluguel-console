@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alugue o Console</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="timer" class="timer" hidden></div>
+  <main>
+    <header>
+      <h1>🎮 Alugue o Console</h1>
+      <div id="status" class="status">Conectando…</div>
+      <p id="waiting"></p>
+      <p id="testbadge" class="badge" hidden>MODO TESTE: nenhum pagamento é real</p>
+    </header>
+
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <section id="join" hidden>
+      <form id="joinform">
+        <fieldset id="packages"><legend>Escolha seu tempo</legend></fieldset>
+        <label>Nome ou apelido <input id="name" maxlength="30" required autocomplete="nickname"></label>
+        <label>E-mail <input id="email" type="email" maxlength="120" autocomplete="email"></label>
+        <button class="primary">Entrar na Fila</button>
+      </form>
+    </section>
+
+    <section id="waitingbox" hidden>
+      <h2>Você está na fila</h2>
+      <p class="big" id="position"></p>
+      <p>Deixe esta página aberta. Vamos apitar quando for a sua vez.</p>
+      <button class="leave">Sair da fila</button>
+    </section>
+
+    <section id="paybox" hidden>
+      <h2>É a sua vez!</h2>
+      <p>Pague em <strong id="paytime"></strong> ou a vez passa para o próximo.</p>
+      <p id="paypack"></p>
+      <button id="pay" class="primary">Gerar Pix</button>
+      <div id="pix" hidden>
+        <img id="qr" alt="QR Code Pix" hidden>
+        <textarea id="code" readonly rows="3" aria-label="Pix copia e cola"></textarea>
+        <button id="copycode">Copiar código Pix</button>
+        <p>A confirmação é automática.</p>
+      </div>
+      <button id="simulate" class="test" hidden>Simular Pagamento Aprovado</button>
+      <button class="leave">Desistir</button>
+    </section>
+
+    <section id="preparing" hidden>
+      <h2>Pagamento confirmado ✅</h2>
+      <p>Preparando seu acesso ao console…</p>
+    </section>
+
+    <section id="playing" hidden>
+      <h2>Pode jogar!</h2>
+      <ol>
+        <li>Copie o PIN.</li>
+        <li>Abra o console (abre em outra aba).</li>
+        <li>Digite o PIN e entre. Deixe esta aba aberta para ver o tempo.</li>
+      </ol>
+      <p class="pin" id="pin"></p>
+      <button id="copypin">Copiar PIN</button>
+      <a id="open" class="primary" target="_blank" rel="noopener noreferrer">Abrir o console</a>
+    </section>
+  </main>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+[
+  { "id": "teste", "label": "Teste rápido", "minutes": 1, "price": 1.0, "testOnly": true },
+  { "id": "p10", "label": "10 minutos", "minutes": 10, "price": 5.0 },
+  { "id": "p20", "label": "20 minutos", "minutes": 20, "price": 9.0 }
+]

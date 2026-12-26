@@ -1,0 +1,30 @@
+:root { --bg:#0d0f17; --card:#171a26; --text:#eef0f7; --muted:#9aa0b5; --accent:#7c5cff; --ok:#2fd27a; --warn:#ffb020; --bad:#ff5470; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, "Segoe UI", sans-serif; }
+main { max-width:480px; margin:0 auto; padding:24px 16px 48px; text-align:center; }
+h1 { margin:0 0 12px; font-size:1.8rem; }
+.status { display:inline-block; padding:6px 20px; border-radius:99px; font-weight:700; background:var(--card); }
+.status.free { background:var(--ok); color:#06210f; }
+.status.busy { background:var(--warn); color:#2a1a00; }
+.status.offline { background:var(--bad); color:#2b0009; }
+section { background:var(--card); border-radius:16px; padding:20px; margin-top:16px; }
+fieldset { border:0; padding:0; margin:0 0 16px; }
+legend { font-weight:700; margin-bottom:8px; }
+.pack { display:flex; gap:12px; align-items:center; border:2px solid #2a2f45; border-radius:12px; padding:14px; margin-bottom:8px; cursor:pointer; }
+.pack:has(input:checked) { border-color:var(--accent); }
+.pack strong { margin-left:auto; }
+label { display:block; text-align:left; margin-bottom:12px; }
+input:not([type=radio]), textarea { width:100%; padding:12px; border-radius:10px; border:1px solid #2a2f45; background:var(--bg); color:var(--text); font:inherit; }
+button, a.primary { display:block; width:100%; margin-top:10px; padding:14px; border:0; border-radius:12px; background:#2a2f45; color:var(--text); font:700 1rem system-ui, sans-serif; cursor:pointer; text-decoration:none; text-align:center; }
+.primary, button.primary, a.primary { background:var(--accent); }
+button.test { background:var(--warn); color:#2a1a00; }
+button.leave { background:transparent; color:var(--muted); }
+ol { text-align:left; }
+.big { font-size:2.5rem; font-weight:800; margin:8px 0; }
+.pin { font:800 2.8rem ui-monospace, Consolas, monospace; letter-spacing:.2em; margin:8px 0; }
+#qr { width:220px; max-width:100%; background:#fff; padding:8px; border-radius:8px; }
+.badge { color:var(--warn); font-weight:700; }
+.notice { background:#2a2440; border-radius:12px; padding:12px; }
+.timer { position:sticky; top:0; z-index:1; text-align:center; font:900 clamp(5rem, 24vw, 12rem)/1.1 ui-monospace, Consolas, monospace; background:var(--card); color:var(--ok); }
+.timer.ending { color:var(--bad); }
