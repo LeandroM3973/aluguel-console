@@ -19,10 +19,28 @@
     <p id="notice" class="notice" role="status" hidden></p>
 
     <section id="join" hidden>
+      <div class="tabs">
+        <button type="button" id="tab-buy" class="active">Comprar tempo</button>
+        <button type="button" id="tab-saved">Tenho minutos guardados</button>
+      </div>
       <form id="joinform">
-        <fieldset id="packages"><legend>Escolha seu tempo</legend></fieldset>
+        <div id="savedbox" hidden>
+          <label>Seu código <input id="code-input" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"></label>
+          <button type="button" id="check">Ver saldo</button>
+          <p id="balance" class="balance" role="status"></p>
+        </div>
+        <fieldset>
+          <legend id="legend">Escolha seu tempo</legend>
+          <div id="packages"></div>
+          <label class="pack"><input type="radio" name="pack" value="custom"><span>Tempo personalizado</span><strong id="customprice"></strong></label>
+          <div id="custombox" hidden>
+            <input id="range" type="range" step="1" aria-label="Minutos">
+            <label>Minutos <input id="minutes" type="number" step="1" inputmode="numeric"></label>
+            <p id="customlabel"></p>
+          </div>
+        </fieldset>
         <label>Nome ou apelido <input id="name" maxlength="30" required autocomplete="nickname"></label>
-        <label>E-mail <input id="email" type="email" maxlength="120" autocomplete="email"></label>
+        <label id="emailbox">E-mail <input id="email" type="email" maxlength="120" autocomplete="email"></label>
         <button class="primary">Entrar na Fila</button>
       </form>
     </section>
@@ -36,9 +54,10 @@
 
     <section id="paybox" hidden>
       <h2>É a sua vez!</h2>
-      <p>Pague em <strong id="paytime"></strong> ou a vez passa para o próximo.</p>
+      <p><span id="payverb">Pague</span> em <strong id="paytime"></strong> ou a vez passa para o próximo.</p>
       <p id="paypack"></p>
       <button id="pay" class="primary">Gerar Pix</button>
+      <button id="start" class="primary" hidden>Começar agora</button>
       <div id="pix" hidden>
         <img id="qr" alt="QR Code Pix" hidden>
         <textarea id="code" readonly rows="3" aria-label="Pix copia e cola"></textarea>
@@ -64,6 +83,9 @@
       <p class="pin" id="pin"></p>
       <button id="copypin">Copiar PIN</button>
       <a id="open" class="primary" target="_blank" rel="noopener noreferrer">Abrir o console</a>
+      <button id="pause">Pausar / Guardar Tempo Restante</button>
+      <p class="savecode">Seu código de saldo (guarde!): <strong id="mycode"></strong></p>
+      <button id="copymycode">Copiar código de saldo</button>
     </section>
   </main>
   <script src="/socket.io/socket.io.js"></script>

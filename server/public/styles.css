@@ -28,3 +28,10 @@ ol { text-align:left; }
 .notice { background:#2a2440; border-radius:12px; padding:12px; }
 .timer { position:sticky; top:0; z-index:1; text-align:center; font:900 clamp(5rem, 24vw, 12rem)/1.1 ui-monospace, Consolas, monospace; background:var(--card); color:var(--ok); }
 .timer.ending { color:var(--bad); }
+.tabs { display:flex; gap:8px; margin-bottom:16px; }
+.tabs button { margin:0; padding:10px; font-size:.9rem; }
+.tabs button.active { background:var(--accent); }
+input[type=range] { padding:0; accent-color:var(--accent); }
+.balance { font-weight:700; color:var(--ok); }
+.savecode strong { display:block; font:800 1.3rem ui-monospace, Consolas, monospace; }
+.timer.long { font-size:clamp(3.5rem, 18vw, 9rem); }

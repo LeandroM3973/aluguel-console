@@ -20,6 +20,7 @@ const mw = SIMULAR
     invite: async () => ({ url: 'https://example.com/', pin: String(Math.floor(Math.random() * 1e6)).padStart(6, '0') }),
     revoke: async () => {},
     check: async () => {},
+    streaming: async () => null,
   }
   : createMoonlightWeb({
     url: env.MW_URL || 'https://127.0.0.1',
@@ -46,6 +47,9 @@ let error = null;
 let lastLog = '';
 let ready = false;
 let nextCheck = 0;
+let lastContact = Date.now();
+// Sem falar com o site por esse tempo, encerra: o site guarda o saldo do cliente.
+const LOST_MS = Number(env.LOST_CONTACT_SECONDS || 45) * 1000;
 
 async function stop(reason) {
   await mw.revoke();
@@ -59,6 +63,8 @@ async function step() {
     expired = holding.sessionId;
     await stop('tempo esgotado');
   }
+
+  if (holding?.pin && Date.now() - lastContact > LOST_MS) await stop('sem contato com o site');
 
   // 2) Confere a cada 15 s se dá para vender (MoonlightWeb no ar e jogo existente).
   if (Date.now() >= nextCheck) {
@@ -79,11 +85,12 @@ async function step() {
   const res = await fetch(`${SERVER}/api/agent/poll`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SECRET}` },
-    body: JSON.stringify({ holding, ready, error }),
+    body: JSON.stringify({ holding, ready, error, streaming: holding?.pin ? await mw.streaming() : null }),
     signal: AbortSignal.timeout(8000),
   });
   if (!res.ok) throw new Error(`Site respondeu ${res.status}${res.status === 401 ? ' (AGENT_SECRET diferente?)' : ''}`);
   const { desired } = await res.json();
+  lastContact = Date.now();
 
   // 4) Ajusta o PC.
   if (holding && holding.sessionId !== desired?.sessionId) await stop('pedido do site');
@@ -91,7 +98,7 @@ async function step() {
   deadline = Date.now() + desired.remainingSeconds * 1000;
   if (!holding && desired.remainingSeconds > 1) {
     holding = { sessionId: 'desconhecida' }; // se falhar no meio, revoga na volta seguinte
-    holding = { sessionId: desired.sessionId, ...(await mw.invite()) };
+    holding = { sessionId: desired.sessionId, ...(await mw.invite(desired.remainingSeconds)) };
     log(`Convite criado, PIN ${holding.pin}.`);
     return true; // avisa o site sem esperar
   }

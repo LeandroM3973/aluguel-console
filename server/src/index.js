@@ -6,11 +6,14 @@ const { Server } = require('socket.io');
 const config = require('./config');
 const { createQueue } = require('./queue');
 const { createMercadoPago, validSignature } = require('./mercadopago');
+const { createStore } = require('./store');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 4096 });
 const gateway = createMercadoPago({ token: config.mpToken, publicUrl: config.publicUrl });
+
+let queue;
 
 function broadcast() {
   const pub = queue.publicState();
@@ -18,7 +21,6 @@ function broadcast() {
     socket.emit('state', { public: pub, me: queue.privateState(socket.data.token) });
   }
 }
-const queue = createQueue({ config, gateway, onChange: () => broadcast() });
 
 if (config.trustProxy) app.set('trust proxy', 1);
 app.disable('x-powered-by');
@@ -78,19 +80,39 @@ io.on('connection', (socket) => {
   on('leave', () => queue.leave(socket.data.token));
   on('pay', () => queue.createPix(socket.data.token));
   on('simulate', () => queue.simulateApproval(socket.data.token));
+  on('start', () => queue.start(socket.data.token));
+  on('pause', () => queue.pause(socket.data.token));
+  on('balance', (d) => queue.balance(d.code));
 });
 
 const safe = (fn) => () => Promise.resolve().then(fn).catch((e) => console.error(e.message));
-setInterval(safe(() => queue.tick()), 500);
-setInterval(safe(() => queue.pollPayment()), 4000);
-setInterval(safe(() => queue.processReleases()), 10_000);
 
-let wasOnline = false;
-setInterval(() => {
-  if (wasOnline !== queue.agentOnline()) { wasOnline = queue.agentOnline(); broadcast(); }
-}, 2000);
+async function main() {
+  const store = await createStore(config);
+  const isConnected = (token) => [...io.sockets.sockets.values()].some((s) => s.data.token === token);
+  queue = createQueue({ config, gateway, store, isConnected, onChange: () => broadcast() });
 
-server.listen(config.port, () => {
-  console.log(`Site no ar: http://localhost:${server.address().port}  (modo: ${config.mode})`);
-  if (config.mode === 'test') console.log('MODO TESTE: qualquer visitante pode simular pagamento. Não divulgue o link.');
-});
+  setInterval(safe(() => queue.tick()), 500);
+  setInterval(safe(() => queue.pollPayment()), 4000);
+  setInterval(safe(() => queue.processReleases()), 10_000);
+  let wasOnline = false;
+  setInterval(() => {
+    if (wasOnline !== queue.agentOnline()) { wasOnline = queue.agentOnline(); broadcast(); }
+  }, 2000);
+
+  // O Render avisa com SIGTERM antes de desligar: grava o que falta.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    process.once(signal, async () => {
+      await Promise.race([store.flush(), new Promise((r) => setTimeout(r, 8000))]);
+      process.exit(0);
+    });
+  }
+
+  server.listen(config.port, () => {
+    console.log(`Site no ar: http://localhost:${server.address().port}  (modo: ${config.mode})`);
+    console.log(config.dbUrl.startsWith('file:') ? 'Banco: arquivo local' : 'Banco: Turso (nuvem)');
+    if (config.mode === 'test') console.log('MODO TESTE: qualquer visitante pode simular pagamento. Não divulgue o link.');
+  });
+}
+
+main().catch((e) => { console.error('Não consegui iniciar:', e.message); process.exit(1); });

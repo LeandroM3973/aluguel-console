@@ -52,10 +52,22 @@ function createMoonlightWeb({ url, slot, hostUuid, appName, controle }) {
   // Revoga o link/PIN e encerra o stream do convidado.
   const revoke = () => call('POST', `/api/share/slots/${slot}/deactivate`, {});
 
-  async function invite() {
+  // O cliente está conectado ao stream agora? null = não foi possível saber.
+  async function streaming() {
+    try {
+      const status = await call('GET', '/api/share/status');
+      return Boolean(status.slots?.find((s) => s.slot === slot)?.streaming);
+    } catch {
+      return null;
+    }
+  }
+
+  async function invite(seconds) {
     const t = await target();
+    // O convite precisa durar mais que a sessão (que pode passar de 1 h).
+    const ttl = [3600, 4 * 3600, 8 * 3600, 24 * 3600, 48 * 3600].find((s) => s >= seconds + 600) || 48 * 3600;
     const made = await call('POST', `/api/share/slots/${slot}/activate`, {
-      host_uuid: t.hostUuid, app_id: t.appId, ttl_secs: 3600,
+      host_uuid: t.hostUuid, app_id: t.appId, ttl_secs: ttl,
     });
     try {
       // O convite nasce como "só assistir"; aqui liberamos o controle.
@@ -71,7 +83,7 @@ function createMoonlightWeb({ url, slot, hostUuid, appName, controle }) {
     return { url: made.url, pin: made.pin };
   }
 
-  return { hosts, apps, invite, revoke, check: target };
+  return { hosts, apps, invite, revoke, streaming, check: target };
 }
 
 module.exports = { createMoonlightWeb };

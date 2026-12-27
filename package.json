@@ -1,9 +1,11 @@
 {
   "name": "aluguel-console",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Fila, Pix e controle de sessão para alugar tempo de jogo via MoonlightWeb",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "site": "node server/src/index.js",
     "agente": "node agent/agent.js",
@@ -12,6 +14,7 @@
     "test": "node --test --test-force-exit test/fluxo.test.js"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "express": "^5.1.0",
     "socket.io": "^4.8.1"
   },

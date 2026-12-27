@@ -11,7 +11,8 @@ aluguel-console/
 │   ├── packages.json         # preços e tempos
 │   ├── src/
 │   │   ├── index.js          # Express + Socket.io + rotas
-│   │   ├── queue.js          # fila, prazo de 2 min, cronômetro
+│   │   ├── queue.js          # fila, cronômetro, pausa e saldo
+│   │   ├── store.js          # banco (Turso na nuvem ou arquivo local)
 │   │   ├── mercadopago.js    # Pix e webhook
 │   │   └── config.js
 │   └── public/               # index.html, app.js, styles.css
@@ -44,7 +45,7 @@ npm run agente:simulado
 
 5. No navegador: **http://localhost:3000**
 6. Escolha "Teste rápido" (1 min) → **Entrar na Fila** → **Gerar Pix** → **Simular Pagamento Aprovado**.
-   Aparecem o cronômetro e um PIN falso. Para ver a fila andando, abra uma janela anônima e entre como outra pessoa.
+   Aparecem o cronômetro, um PIN falso e o código de saldo. Para ver a fila andando, abra uma janela anônima e entre como outra pessoa.
 
 Teste automático (opcional): `npm test`
 
@@ -68,8 +69,7 @@ no fim do tempo, revoga o convite, o que derruba o stream. O jogo continua abert
 
 1. Crie uma aplicação em https://www.mercadopago.com.br/developers e copie o **Access Token de produção**.
    Sua conta precisa ter uma chave Pix cadastrada.
-2. Publique o site com HTTPS (Render, Railway, um VPS ou Cloudflare Tunnel).
-   Use **uma única instância** e disco persistente (a fila fica em `server/data/state.json`).
+2. Publique o site com HTTPS e **uma única instância**. No Render, configure o Turso (abaixo).
 3. Em `server/.env`:
 
 ```
@@ -85,14 +85,87 @@ TRUST_PROXY=1
    (evento "Pagamentos") e copie a assinatura secreta para `MP_WEBHOOK_SECRET`.
 6. Faça uma compra real barata e confira também o estorno: feche o MoonlightWeb logo depois de gerar o Pix e pague.
 
+## Atualizar o GitHub e o Render (versão 1.1)
+
+Faça quando não houver ninguém jogando nem na fila.
+
+### 1. Criar o banco no Turso (guarda os saldos)
+
+1. Crie uma conta em https://turso.tech e um banco de dados (ex.: `aluguel-console`), na região mais próxima do seu serviço no Render.
+2. Copie a **URL** (começa com `libsql://`) e gere um **token** com permissão de leitura e escrita.
+3. Não precisa criar tabelas: o site cria sozinho na primeira vez.
+
+### 2. Variáveis no Render (aba Environment), antes de enviar o código
+
+```
+TURSO_DATABASE_URL=libsql://seu-banco.turso.io
+TURSO_AUTH_TOKEN=seu_token
+CUSTOM_PRICE_PER_MIN=0.70
+```
+
+Mantenha as que você já tinha. **Nunca** coloque o token no GitHub.
+
+### 3. Enviar os arquivos ao GitHub
+
+Extraia o zip novo por cima de uma cópia do seu repositório (os arquivos `.env` não vêm no zip).
+Se você alterou algum arquivo por conta própria, compare antes, pois ele será substituído.
+
+```bat
+git clone https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
+cd SEU_REPOSITORIO
+rem copie aqui o CONTEÚDO da pasta aluguel-console do zip, substituindo os arquivos
+npm install
+npm test
+git status
+git add .
+git commit -m "Versao 1.1: tempo personalizado, pausa e saldo"
+git push
+```
+
+Sem Git: no GitHub, **Add file > Upload files** e arraste `server`, `agent`, `test`, `package.json`,
+`package-lock.json` e `README.md` (não envie `node_modules` nem `.env`).
+
+### 4. Conferir o Render
+
+- Build Command: `npm install` | Start Command: `npm run site`
+- Se o deploy não começar sozinho: **Manual Deploy > Deploy latest commit**.
+- Nos logs deve aparecer **`Banco: Turso (nuvem)`**. Se aparecer `arquivo local`, os saldos serão apagados.
+
+### 5. Atualizar o PC
+
+Feche o agente, substitua a pasta `agent` pela nova (mantendo o seu `agent\.env`) e abra o `iniciar-agente.bat`.
+**Este passo é obrigatório:** o agente antigo não informa se o cliente está conectado.
+
+### 6. Testar
+
+Compre, pause, anote o código, faça **Manual Deploy** de novo e consulte o saldo: ele deve continuar lá.
+
+## Saldo guardado
+
+- Cada compra gera um código `XXXX-XXXX-XXXX`, mostrado na tela do cronômetro. Quem tem o código usa o saldo.
+- Sobras menores que 10 segundos são descartadas.
+- Cliente perdeu o código? No console SQL do Turso:
+  `SELECT code, seconds, updated_at FROM vouchers WHERE email = 'cliente@email.com' AND mode = 'production';`
+  Confirme que é a mesma pessoa (por exemplo, pelo comprovante Pix) antes de enviar.
+- Se editar um saldo direto no banco, reinicie o serviço no Render (sem ninguém jogando).
+- Saldos de teste e de produção são separados.
+
+## Preços
+
+Pacotes em `server/packages.json`. Tempo personalizado: `CUSTOM_PRICE_PER_MIN`, `CUSTOM_MIN_MINUTES`, `CUSTOM_MAX_MINUTES`.
+A R$ 0,60/min, 30 min sairiam por R$ 18,00, menos que o pacote de R$ 19,90; por isso o padrão é R$ 0,70.
+
 ## Como o sistema se comporta
 
 | Situação | O que acontece |
 |---|---|
 | Não pagou em 2 min | Perde a vez; o Pix é cancelado (se já foi pago, estornado) |
 | Agente ou MoonlightWeb fora do ar | Site mostra "Console offline" e não gera Pix |
-| Pagou e o convite não saiu em 90 s | Sessão cancelada e pagamento estornado |
-| Internet do PC caiu durante a sessão | O agente derruba no fim do tempo pelo próprio relógio |
+| Pagou e o convite não saiu em 90 s | Pix estornado e saldo usado devolvido |
+| Cliente clicou em Pausar | Derruba o stream, guarda o saldo e chama o próximo |
+| Stream caiu por 60 s | Encerra e guarda o saldo contado até a queda |
+| Pagou e nunca entrou no stream, com o site fechado | Após 120 s, guarda o saldo |
+| Internet do PC caiu durante a sessão | Agente encerra em 45 s; o site guarda o saldo em 60 s |
 | Estorno falhou (ex.: sem saldo) | Nova tentativa a cada 10 s; aparece "ATENÇÃO" na janela do site |
 
 O cronômetro começa quando o PIN é entregue, poucos segundos depois do pagamento.
@@ -102,6 +175,6 @@ O cronômetro começa quando o PIN é entregue, poucos segundos depois do pagame
 - **Modo teste nunca vai para a internet:** qualquer um joga de graça pelo botão de simular.
 - O cliente vê o que está na tela do seu PC. Use um usuário do Windows só para isso, sem e-mail, banco ou senhas salvas.
 - Deixe `MW_CONTROLE=gamepad`. Com `full`, o cliente controla teclado e mouse.
-- Se o agente for fechado no meio de uma sessão, ninguém derruba o cliente até ele voltar (o convite expira em 1 h).
+- Se o agente for fechado à força no meio de uma sessão, ninguém derruba o cliente até ele voltar.
 - Confira os termos dos jogos e lojas: a Steam e muitos jogos proíbem uso comercial sem licença própria.
 - Mantenha o PC sem suspender e use `iniciar-agente.bat`.
