@@ -12,7 +12,7 @@ aluguel-console/
 │   ├── src/
 │   │   ├── index.js          # Express + Socket.io + rotas
 │   │   ├── queue.js          # fila, cronômetro, pausa e saldo
-│   │   ├── store.js          # banco (Turso na nuvem ou arquivo local)
+│   │   ├── store.js          # banco (Turso na nuvem ou arquivo local): saldos, travas
 │   │   ├── mercadopago.js    # Pix e webhook
 │   │   └── config.js
 │   └── public/               # index.html, app.js, styles.css
@@ -20,7 +20,7 @@ aluguel-console/
 │   ├── .env.example
 │   ├── agent.js              # consulta o site a cada 2 s
 │   └── moonlightweb.js       # cria/revoga o convite (link + PIN)
-└── test/fluxo.test.js        # teste automático do fluxo completo
+└── test/                     # testes automáticos (fluxo e promoções)
 ```
 
 ## Parte 1: ver funcionando hoje (sem MoonlightWeb, sem Mercado Pago)
@@ -85,7 +85,55 @@ TRUST_PROXY=1
    (evento "Pagamentos") e copie a assinatura secreta para `MP_WEBHOOK_SECRET`.
 6. Faça uma compra real barata e confira também o estorno: feche o MoonlightWeb logo depois de gerar o Pix e pague.
 
-## Atualizar o GitHub e o Render (versão 1.1)
+## Versão 1.2: teste grátis e Indique e Ganhe
+
+### Como atualizar (com o console vazio)
+
+1. Copie o conteúdo do zip sobre o seu repositório (os `.env` não vêm no zip).
+2. ```bat
+   npm install
+   npm test
+   git add .
+   git commit -m "Versao 1.2: teste gratis e indicacao"
+   git push
+   ```
+3. No Render não há variável nova obrigatória. O Turso é atualizado sozinho na primeira partida
+   (colunas `ref_code` e `referrals`, tabela `claims`); os saldos são mantidos.
+4. O agente não mudou desde a 1.1.
+5. **Confira o IP:** entre na fila pelo celular no 4G e procure `Entrada na fila, IP ...` nos logs do Render.
+   O começo do número deve bater com o que um site de "meu IP" mostra no mesmo celular.
+
+### Variáveis opcionais
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `TRIAL_ENABLED` | 1 | 0 desliga o teste grátis |
+| `TRIAL_LIMIT_BY_IP` | 1 | um teste por IP (use 0 só para testar no seu PC) |
+| `TRIAL_CONNECT_SECONDS` | 90 | prazo para conectar antes de o teste se perder |
+| `REFERRAL_BONUS_MINUTES` | 10 | bônus de quem indicou |
+
+### Regras do teste grátis
+
+- Exige e-mail. Vale uma vez por e-mail, navegador e IP. Só é gasto quando o cliente clica em "Começar agora".
+- O minuto começa quando o cliente conecta no console. Não pode ser pausado nem vira saldo.
+- Se o console falhar (não abrir ou o PC cair), o cliente pode tentar de novo.
+
+### Regras da indicação
+
+- O link é `https://seu-site/?ref=CODIGO`. Aparece para quem já usou o site naquele navegador, ou depois de consultar o saldo.
+  O código do link é diferente do código secreto do saldo.
+- O bônus sai quando o primeiro Pix do indicado é aprovado (webhook ou consulta automática) e o acesso é entregue.
+  Se o acesso falhar e o Pix for estornado, não há bônus.
+- Não vale para o mesmo e-mail, IP ou navegador de quem indicou, nem de alguém que já pagou.
+
+### Limites das travas
+
+- O e-mail não é verificado. Quem trocar de e-mail, navegador **e** rede consegue outro teste.
+- Redes móveis e Wi-Fi compartilhado dividem IP: às vezes um cliente legítimo será barrado.
+- Um bônus de 10 min pode sair de uma compra de R$ 4,99 feita por uma segunda pessoa (ou segunda conta).
+  Se houver abuso, reduza `REFERRAL_BONUS_MINUTES`.
+
+## Configurar o Turso no Render (desde a versão 1.1)
 
 Faça quando não houver ninguém jogando nem na fila.
 
