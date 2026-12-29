@@ -63,17 +63,23 @@ io.on('connection', (socket) => {
       ack({ ok: true, ...(await fn(data || {})) });
       broadcast();
     } catch (e) {
-      ack({ ok: false, error: e.message });
+      ack({ ok: false, error: e.message, code: e.code });
     }
   });
 
   const ip = () => {
+    // No Render, o X-Forwarded-For termina em IPs do próprio Render; o do visitante vem aqui.
+    const edge = config.onRender && socket.handshake.headers['true-client-ip'];
+    if (edge) return String(edge);
     const fwd = config.trustProxy && socket.handshake.headers['x-forwarded-for'];
     return fwd ? String(fwd).split(',').pop().trim() : socket.handshake.address;
   };
 
   on('join', (d) => {
-    const { token } = queue.join({ ...d, token: socket.data.token, ip: ip() });
+    const address = ip();
+    const { token } = queue.join({ ...d, token: socket.data.token, ip: address });
+    // Para conferir no log do Render se o IP detectado é o do visitante.
+    console.log(`Entrada na fila, IP ${address.replace(/[.:][^.:]*$/, '.*')}`);
     socket.data.token = token;
     return { token };
   });

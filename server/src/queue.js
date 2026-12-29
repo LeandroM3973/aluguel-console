@@ -13,6 +13,44 @@ function newCode() {
   return chars.match(/.{4}/g).join('-');
 }
 
+// Código público do link de indicação (diferente do código secreto do saldo).
+const newRef = () => Array.from({ length: 8 }, () => ALPHABET[crypto.randomInt(ALPHABET.length)]).join('');
+const normalizeRef = (text) => String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+
+const digest = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+// joao.silva+x@gmail.com e joaosilva@gmail.com contam como a mesma pessoa.
+function normalizeEmail(email) {
+  let [user, domain] = String(email || '').trim().toLowerCase().split('@');
+  if (!domain) return '';
+  user = user.split('+')[0];
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') user = user.replaceAll('.', '');
+  return `${user}@${domain}`;
+}
+
+// Em IPv6 o final do endereço muda sozinho: vale o prefixo /64.
+function normalizeIp(ip) {
+  const text = String(ip || '').replace(/^::ffff:/, '');
+  if (!text.includes(':')) return text;
+  const [head, tail = ''] = text.split('::');
+  const left = head.split(':').filter(Boolean);
+  const right = tail.split(':').filter(Boolean);
+  const gap = text.includes('::') ? Array(Math.max(0, 8 - left.length - right.length)).fill('0') : [];
+  return [...left, ...gap, ...right].slice(0, 4).map((h) => h.replace(/^0+(?=.)/, '')).join(':');
+}
+
+const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const TRIAL_USED = 'Você já usou o teste grátis. Escolha um dos pacotes abaixo para continuar jogando.';
+
+// Identificadores (em hash) de uma pessoa: e-mail, IP e navegador.
+function identity(entry) {
+  const email = normalizeEmail(entry.email);
+  return Object.entries({ email, ip: normalizeIp(entry.ip), device: entry.device })
+    .filter(([, v]) => v)
+    .map(([type, v]) => [type, digest(v)]);
+}
+
 // Aceita o código com ou sem traços, em qualquer caixa.
 function normalizeCode(text) {
   const clean = String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -38,6 +76,52 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
 
   // O servidor acabou de voltar: ninguém deve ser dado como desconectado por isso.
   if (state.current?.phase === 'playing') state.current.lastSeen = bootedAt;
+
+  function uniqueRef() {
+    let ref;
+    do { ref = newRef(); } while ([...vouchers.values()].some((v) => v.ref === ref));
+    return ref;
+  }
+
+  // Saldos da versão 1.1: todos vieram de compras. Ganham link e contam como "já pagou".
+  const legacy = [];
+  for (const [code, v] of vouchers) {
+    if (v.ref) continue;
+    v.ref = uniqueRef();
+    v.referrals ||= 0;
+    if (normalizeEmail(v.email)) store.claim('paid-email', digest(normalizeEmail(v.email)));
+    legacy.push(code);
+  }
+  if (legacy.length) store.save(JSON.stringify(state), legacy);
+
+  const trialTaken = (who) => who.some(([type, value]) => (type !== 'ip' || config.trial.limitByIp)
+    && (store.has(`trial-${type}`, value)));
+
+  const trialQueued = (who) => active().filter((e) => e.trial).some((e) => identity(e)
+    .some(([type, value]) => (type !== 'ip' || config.trial.limitByIp)
+      && who.some(([t, v]) => t === type && v === value)));
+
+  const releaseTrial = (c) => identity(c).forEach(([type, value]) => store.unclaim(`trial-${type}`, value));
+
+  // Indique e Ganhe: chamado quando um Pix aprovado vira sessão entregue.
+  function registerPurchase(c) {
+    const who = identity(c);
+    const firstPurchase = who.every(([type, value]) => !store.has(`paid-${type}`, value));
+    who.forEach(([type, value]) => store.claim(`paid-${type}`, value));
+    const email = normalizeEmail(c.email);
+    if (!c.ref || !firstPurchase || !email) return [];
+    const found = [...vouchers].find(([, v]) => v.ref === c.ref);
+    if (!found) return [];
+    const [code, referrer] = found;
+    const self = code === c.code
+      || normalizeEmail(referrer.email) === email
+      || who.some(([type, value]) => store.has('own', `${code}|${type}|${value}`));
+    if (self) return [];
+    referrer.seconds += config.referralBonusSeconds;
+    referrer.referrals += 1;
+    console.log('Indicação confirmada: bônus creditado.');
+    return [code];
+  }
 
   function changed(codes) {
     store.save(JSON.stringify(state), codes);
@@ -86,11 +170,18 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
 
   // Começa a preparar o acesso. É aqui que o saldo guardado é debitado.
   function activate(c) {
-    const voucher = c.code ? vouchers.get(c.code) : null;
-    c.code ||= newCode();
-    c.balanceUsed = voucher?.seconds || 0;
-    c.totalSeconds = c.balanceUsed + c.minutes * 60;
-    vouchers.set(c.code, { email: voucher?.email || c.email, seconds: 0 });
+    const useBalance = Boolean(c.code);
+    c.code ||= c.account || newCode();
+    const voucher = vouchers.get(c.code)
+      || { email: c.email, seconds: 0, ref: uniqueRef(), referrals: 0 };
+    vouchers.set(c.code, voucher);
+    c.balanceUsed = useBalance ? voucher.seconds : 0;
+    voucher.seconds -= c.balanceUsed;
+    voucher.email ||= c.email;
+    c.totalSeconds = c.trial ? config.trial.seconds : c.balanceUsed + c.minutes * 60;
+    // Guarda quem é o dono deste link, para barrar autoindicação.
+    identity(c).forEach(([type, value]) => store.claim('own', `${c.code}|${type}|${value}`));
+    if (c.trial) identity(c).forEach(([type, value]) => store.claim(`trial-${type}`, value));
     c.phase = 'preparing';
     c.deadline = Date.now() + config.prepareTimeoutMs;
     changed([c.code]);
@@ -137,7 +228,15 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
     const left = Math.min(c.totalSeconds, Math.floor((c.endsAt - at) / 1000));
     const codes = [];
     let text = 'Seu tempo acabou. Obrigado por jogar!';
-    if (why !== 'timeup' && left >= MIN_SAVE) {
+    if (c.trial) {
+      text = c.waiting && why === 'timeup'
+        ? 'Você não conectou a tempo no teste grátis.'
+        : 'Seu teste grátis terminou. Gostou? Escolha um dos pacotes abaixo!';
+      if (why === 'agent') {
+        releaseTrial(c); // falha do nosso PC: o teste não conta
+        text = 'O console caiu durante o teste. Você pode tentar o teste grátis de novo.';
+      }
+    } else if (why !== 'timeup' && left >= MIN_SAVE) {
       const balance = credit(c.code, left);
       codes.push(c.code);
       const reason = why === 'pause' ? 'Sessão pausada.' : 'Sessão encerrada por falta de conexão.';
@@ -153,6 +252,7 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
   function failPreparing(c) {
     release(c.payment?.id);
     credit(c.code, c.balanceUsed);
+    if (c.trial) releaseTrial(c);
     console.error('Sessão não foi preparada a tempo.', agentError || '');
     const parts = ['Não foi possível abrir o console.'];
     if (c.price) parts.push(config.mode === 'production' ? 'Seu Pix será estornado.' : '(Teste: nada foi cobrado.)');
@@ -166,10 +266,16 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
     if (now >= c.endsAt) return endPlaying(c, 'timeup');
     // O PC parou de dar notícias: guarda o tempo a partir do último contato.
     const agentSeen = Math.max(lastAgentPoll, bootedAt);
-    if (now - agentSeen > config.agentLostMs) return endPlaying(c, 'disconnect', agentSeen);
+    if (now - agentSeen > config.agentLostMs) return endPlaying(c, 'agent', agentSeen);
 
     // Depois que o cliente entrou no stream, o que vale é o stream; antes disso, a aba do site.
     const live = agentOnline() ? streaming : null;
+    if (c.waiting && live === true) {
+      // No teste grátis o minuto só começa quando o cliente conecta no stream.
+      c.waiting = false;
+      c.endsAt = now + c.totalSeconds * 1000;
+      changed();
+    }
     if (live === true) {
       c.hadStream = true;
       c.lastSeen = now;
@@ -217,33 +323,50 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
     balance(text) {
       const code = normalizeCode(text);
       if (!vouchers.has(code)) throw new Error('Código não encontrado.');
-      return { code, seconds: vouchers.get(code).seconds, inUse: active().some((e) => e.code === code) };
+      const { seconds, ref, referrals } = vouchers.get(code);
+      return { code, seconds, ref, referrals, inUse: active().some((e) => e.code === code) };
     },
 
-    join({ token, name, email, packageId, minutes, code: typed, ip }) {
+    join({ token, name, email, packageId, minutes, code: typed, ip, device, ref, account }) {
       if (token && find(token)) return { token };
+      const trial = packageId === 'trial';
       let code = null;
-      if (typed) {
+      if (typed && !trial) {
         code = normalizeCode(typed);
         if (!vouchers.has(code)) throw new Error('Código não encontrado.');
         if (active().some((e) => e.code === code)) throw new Error('Este código já está na fila ou jogando.');
       }
-      const bought = purchase(packageId, minutes);
-      if (!bought.price && !(code && vouchers.get(code).seconds >= MIN_SAVE)) {
+      if (trial && !config.trial.enabled) throw new Error('O teste grátis não está disponível.');
+      const bought = trial
+        ? { minutes: config.trial.seconds / 60, price: 0, label: 'Teste grátis de 1 minuto' }
+        : purchase(packageId, minutes);
+      if (!trial && !bought.price && !(code && vouchers.get(code).seconds >= MIN_SAVE)) {
         throw new Error('Você não tem saldo. Escolha um tempo para comprar.');
       }
       name = String(name || '').trim().slice(0, 30);
       email = String(email || '').trim().toLowerCase().slice(0, 120) || (code && vouchers.get(code).email) || '';
+      device = /^[a-f0-9]{32}$/.test(device) ? device : '';
       if (!name) throw new Error('Digite seu nome ou apelido.');
-      if (config.mode === 'production' && bought.price && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        throw new Error('Digite um e-mail válido (o Mercado Pago exige).');
+      if ((trial || (config.mode === 'production' && bought.price)) && !validEmail(email)) {
+        throw new Error('Digite um e-mail válido.');
+      }
+      if (trial) {
+        if (!device) throw new Error('Atualize a página e tente de novo.');
+        const who = identity({ email, ip, device });
+        if (trialTaken(who) || trialQueued(who)) {
+          throw Object.assign(new Error(TRIAL_USED), { code: 'trial_used' });
+        }
       }
       if (state.queue.length >= 50) throw new Error('A fila está cheia. Tente mais tarde.');
       if (config.mode === 'production' && state.queue.filter((e) => e.ip === ip).length >= 3) {
         throw new Error('Muitas entradas na fila a partir da sua rede.');
       }
+      // Reaproveita a conta deste navegador, para o link de indicação não mudar a cada compra.
+      const mine = normalizeCode(account);
+      const own = vouchers.get(mine) && normalizeEmail(vouchers.get(mine).email) === normalizeEmail(email);
       const entry = {
-        id: crypto.randomUUID(), token: crypto.randomBytes(24).toString('hex'), name, email, code, ip, ...bought,
+        id: crypto.randomUUID(), token: crypto.randomBytes(24).toString('hex'), name, email, code, ip, device,
+        trial, account: own ? mine : null, ref: normalizeRef(ref) || null, ...bought,
       };
       state.queue.push(entry);
       changed();
@@ -267,6 +390,7 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
     pause(token) {
       const c = state.current;
       if (c?.token !== token || c.phase !== 'playing') throw new Error('Não há sessão para pausar.');
+      if (c.trial) throw new Error('O teste grátis não pode ser pausado nem guardado.');
       endPlaying(c, c.endsAt > Date.now() ? 'pause' : 'timeup');
     },
 
@@ -327,10 +451,13 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
         if (typeof live === 'boolean') streaming = live;
         if (c.phase === 'preparing') {
           c.phase = 'playing';
-          c.endsAt = Date.now() + c.totalSeconds * 1000;
+          // Teste grátis: espera o cliente conectar (se o PC souber informar isso).
+          c.waiting = c.trial && streaming === false;
+          c.endsAt = Date.now() + c.totalSeconds * 1000 + (c.waiting ? config.trial.connectMs : 0);
           c.lastSeen = Date.now();
           c.access = access;
-          changed();
+          // A sessão foi entregue: só agora o Pix conta para a indicação.
+          changed(c.price ? registerPurchase(c) : []);
         } else if (c.phase === 'playing' && c.access?.pin !== access.pin) {
           c.access = access;
           changed();
@@ -357,6 +484,8 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
         mode: config.mode,
         packages: config.packages,
         custom: config.custom,
+        trial: config.trial.enabled,
+        referralMinutes: config.referralBonusSeconds / 60,
       };
     },
 
@@ -365,14 +494,16 @@ function createQueue({ config, gateway, store, isConnected, onChange }) {
       const now = Date.now();
       const c = state.current;
       const summary = (e) => ({
-        label: e.label, price: e.price, code: e.code,
+        label: e.label, price: e.price, code: e.code, trial: e.trial,
         saved: e.code ? vouchers.get(e.code)?.seconds || 0 : 0,
       });
       if (c?.token === token && c.phase !== 'ending') {
         return {
           phase: c.phase,
           ...summary(c),
-          msLeft: c.phase === 'playing' ? c.endsAt - now : c.deadline - now,
+          waiting: c.phase === 'playing' && Boolean(c.waiting),
+          msLeft: c.phase !== 'playing' ? c.deadline - now
+            : c.waiting ? c.totalSeconds * 1000 : c.endsAt - now,
           payment: c.phase === 'payment' && c.payment
             ? { qrCode: c.payment.qrCode, qrBase64: c.payment.qrBase64 }
             : null,

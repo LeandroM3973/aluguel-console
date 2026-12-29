@@ -26,6 +26,14 @@ const config = {
   dbUrl: env.TURSO_DATABASE_URL
     || pathToFileURL(env.DB_FILE || path.join(root, 'data', 'local.db')).href,
   dbToken: env.TURSO_AUTH_TOKEN || undefined,
+  trial: {
+    enabled: env.TRIAL_ENABLED !== '0',
+    seconds: Number(env.TRIAL_SECONDS || 60),
+    limitByIp: env.TRIAL_LIMIT_BY_IP !== '0',
+    connectMs: Number(env.TRIAL_CONNECT_SECONDS || 90) * 1000,
+  },
+  referralBonusSeconds: Number(env.REFERRAL_BONUS_MINUTES || 10) * 60,
+  onRender: Boolean(env.RENDER),
   custom: {
     pricePerMinute: Number(env.CUSTOM_PRICE_PER_MIN || 0.7),
     min: Number(env.CUSTOM_MIN_MINUTES || 10),
