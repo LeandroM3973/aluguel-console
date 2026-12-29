@@ -35,3 +35,5 @@ input[type=range] { padding:0; accent-color:var(--accent); }
 .balance { font-weight:700; color:var(--ok); }
 .savecode strong { display:block; font:800 1.3rem ui-monospace, Consolas, monospace; }
 .timer.long { font-size:clamp(3.5rem, 18vw, 9rem); }
+#trialbox h2 { margin-top:0; }
+footer { margin-top:20px; font-size:.8rem; color:var(--muted); }

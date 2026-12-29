@@ -4,6 +4,22 @@ const store = {
   set: (v) => { try { localStorage.setItem('token', v); } catch { /* aba anônima */ } },
 };
 
+const remember = {
+  get: (k) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* aba anônima */ } },
+};
+
+// Identificador aleatório deste navegador (trava do teste grátis).
+const device = remember.get('device')
+  || Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+remember.set('device', device);
+
+// Link de indicação: vale o primeiro que a pessoa abriu.
+const params = new URLSearchParams(location.search);
+let referral = remember.get('ref') || params.get('ref') || '';
+if (referral) remember.set('ref', referral);
+if (params.has('ref')) history.replaceState(null, '', location.pathname);
+
 let token = store.get();
 const socket = io({ auth: (cb) => cb({ token }) });
 let me = { phase: 'none' };
@@ -28,7 +44,10 @@ function send(event, data = {}) {
   note('');
   socket.timeout(20000).emit(event, data, (err, res) => {
     if (err) return note('Sem resposta do servidor. Tente de novo.');
-    if (!res.ok) return note(res.error);
+    if (!res.ok) {
+      if (res.code === 'trial_used') { remember.set('trialUsed', '1'); showTrial(); }
+      return note(res.error);
+    }
     if (res.token) { token = res.token; store.set(token); }
   });
 }
@@ -126,6 +145,29 @@ function checkBalance() {
   });
 }
 
+function showTrial() {
+  const home = me.phase === 'none' && Boolean(pub?.trial);
+  const used = remember.get('trialUsed') === '1';
+  $('trialbox').hidden = !home || used;
+  $('trialused').hidden = !home || !used;
+}
+
+// Mostra o link de quem já tem conta (código salvo neste navegador).
+function showReferral() {
+  $('refbox').hidden = true;
+  const code = me.code || saved.get();
+  if (!code || !['none', 'playing'].includes(me.phase)) return;
+  socket.timeout(10000).emit('balance', { code }, (err, res) => {
+    if (err || !res.ok || !['none', 'playing'].includes(me.phase)) return;
+    $('refminutes').textContent = pub.referralMinutes;
+    $('reflink').value = `${location.origin}/?ref=${res.ref}`;
+    $('refcount').textContent = res.referrals
+      ? `${res.referrals} indicação(ões) confirmada(s). Seu saldo: ${spoken(res.seconds)}.`
+      : '';
+    $('refbox').hidden = false;
+  });
+}
+
 socket.on('state', ({ public: info, me: mine }) => {
   pub = info;
   me = mine;
@@ -150,7 +192,8 @@ socket.on('state', ({ public: info, me: mine }) => {
   if (me.phase === 'waiting') $('position').textContent = `${me.position}º na fila`;
   if (me.phase === 'payment') {
     const extra = me.saved ? ` + ${spoken(me.saved)} de saldo` : '';
-    $('paypack').textContent = me.price ? `${me.label} por ${brl(me.price)}${extra}` : `Saldo disponível: ${spoken(me.saved)}`;
+    $('paypack').textContent = me.price ? `${me.label} por ${brl(me.price)}${extra}`
+      : me.trial ? me.label : `Saldo disponível: ${spoken(me.saved)}`;
     $('payverb').textContent = me.price ? 'Pague' : 'Confirme';
     $('pay').hidden = !me.price || Boolean(me.payment);
     $('start').hidden = Boolean(me.price);
@@ -166,19 +209,30 @@ socket.on('state', ({ public: info, me: mine }) => {
     $('pin').textContent = me.access.pin;
     $('open').href = me.access.url;
     $('mycode').textContent = me.code;
+    $('pause').hidden = me.trial;
+    $('savearea').hidden = me.trial;
+    $('waitingstream').hidden = !me.waiting;
+    if (me.trial) remember.set('trialUsed', '1');
   }
 
   if (me.code) saved.set(me.code);
 
+  // Se o teste falhou por culpa do console, o botão volta.
+  if (me.notice?.includes('tentar o teste grátis de novo')) {
+    remember.set('trialUsed', '');
+  }
+  showTrial();
+
   if (me.phase !== lastPhase) {
     if (me.phase === 'payment' && lastPhase !== null) beep();
     lastPhase = me.phase;
+    showReferral();
   }
   draw();
 });
 
 function draw() {
-  const left = clock(endsAt - Date.now());
+  const left = clock(me.waiting ? me.msLeft : endsAt - Date.now());
   if (me.phase === 'payment') { $('paytime').textContent = left; document.title = `(${left}) É a sua vez!`; }
   else if (me.phase === 'playing') {
     $('timer').textContent = left;
@@ -204,6 +258,20 @@ $('pause').onclick = () => {
 };
 $('copymycode').onclick = (e) => copy($('mycode').textContent, e.target);
 
+$('trialform').addEventListener('submit', (e) => {
+  e.preventDefault();
+  audio ||= new AudioContext();
+  send('join', {
+    packageId: 'trial',
+    name: $('trialname').value,
+    email: $('trialemail').value,
+    account: saved.get(),
+    ref: referral,
+    device,
+  });
+});
+$('copyref').onclick = (e) => copy($('reflink').value, e.target);
+
 $('joinform').addEventListener('submit', (e) => {
   e.preventDefault();
   if (tab === 'saved' && !$('code-input').value.trim()) return note('Digite seu código.');
@@ -214,6 +282,9 @@ $('joinform').addEventListener('submit', (e) => {
     packageId: chosen(),
     minutes: Number($('minutes').value),
     code: tab === 'saved' ? $('code-input').value : '',
+    account: saved.get(),
+    ref: referral,
+    device,
   });
 });
 $('pay').onclick = () => send('pay');

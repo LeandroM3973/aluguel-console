@@ -18,6 +18,16 @@
 
     <p id="notice" class="notice" role="status" hidden></p>
 
+    <section id="trialbox" hidden>
+      <h2>Primeira vez? 🎁</h2>
+      <form id="trialform">
+        <label>Nome ou apelido <input id="trialname" maxlength="30" required autocomplete="nickname"></label>
+        <label>E-mail <input id="trialemail" type="email" maxlength="120" required autocomplete="email"></label>
+        <button class="test">Testar 1 Minuto Grátis</button>
+      </form>
+    </section>
+    <p id="trialused" class="notice" hidden>Teste grátis já utilizado. Escolha um dos pacotes abaixo.</p>
+
     <section id="join" hidden>
       <div class="tabs">
         <button type="button" id="tab-buy" class="active">Comprar tempo</button>
@@ -80,13 +90,25 @@
         <li>Abra o console (abre em outra aba).</li>
         <li>Digite o PIN e entre. Deixe esta aba aberta para ver o tempo.</li>
       </ol>
+      <p id="waitingstream" class="badge" hidden>Seu minuto começa quando você conectar no console.</p>
       <p class="pin" id="pin"></p>
       <button id="copypin">Copiar PIN</button>
       <a id="open" class="primary" target="_blank" rel="noopener noreferrer">Abrir o console</a>
       <button id="pause">Pausar / Guardar Tempo Restante</button>
+      <div id="savearea">
       <p class="savecode">Seu código de saldo (guarde!): <strong id="mycode"></strong></p>
       <button id="copymycode">Copiar código de saldo</button>
+      </div>
     </section>
+    <section id="refbox" hidden>
+      <h2>Indique e Ganhe</h2>
+      <p>Ganhe <strong id="refminutes"></strong> minutos quando um amigo novo fizer o primeiro Pix pelo seu link.</p>
+      <input id="reflink" readonly aria-label="Seu link de indicação">
+      <button id="copyref">Copiar meu link</button>
+      <p id="refcount"></p>
+    </section>
+
+    <footer>Para evitar abuso, registramos seu e-mail, IP e um identificador do navegador.</footer>
   </main>
   <script src="/socket.io/socket.io.js"></script>
   <script src="app.js"></script>
