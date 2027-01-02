@@ -1,6 +1,6 @@
 [
   { "id": "teste", "label": "Teste rápido (5 min)", "minutes": 1, "price": 1.0, "testOnly": true },
-  { "id": "p5", "label": "5 minutos", "minutes": 10, "price": 4.99 },
+  { "id": "p5", "label": "10 minutos", "minutes": 10, "price": 4.99 },
   { "id": "p15", "label": "15 minutos", "minutes": 15, "price": 9.99 },
   { "id": "p30", "label": "30 minutos", "minutes": 30, "price": 14.99 }
 ]
